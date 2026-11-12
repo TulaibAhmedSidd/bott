@@ -1,0 +1,42 @@
+# Render Blueprint: ONE free web service = dashboard + 24/7 trading engine.
+# Region must NOT be in the US (Binance blocks US IPs). Frankfurt works.
+services:
+  - type: web
+    name: botrate
+    runtime: node
+    region: frankfurt
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: ENGINE_IN_WEB          # run the trading engine inside this server
+        value: "true"
+      - key: KEEP_ALIVE             # ping own /api/health every 10 min so the free instance does not sleep
+        value: "true"
+      - key: ALLOW_LIVE_TRADING     # real money OFF until YOU change it to true
+        value: "false"
+      - key: MAX_TRADE_USDT         # hard cap per trade, whatever the dashboard says
+        value: "50"
+      - key: FEE_PCT_PER_SIDE
+        value: "0.1"
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: DASHBOARD_PASSWORD     # set in the Render dashboard
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: TEST_BINANCE_API_KEY
+        sync: false
+      - key: TEST_BINANCE_API_SECRET
+        sync: false
+      - key: BINANCE_API_KEY
+        sync: false
+      - key: BINANCE_API_SECRET
+        sync: false
+      - key: KRONOS_URL             # e.g. https://<you>-kronos.hf.space  (see kronos-service/README.md)
+        sync: false
+      - key: KRONOS_API_KEY
+        sync: false

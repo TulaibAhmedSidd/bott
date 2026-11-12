@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { launchBot } from "@/app/lib/launchBot";
 
 export default function CompoundingDayTab({
   availableUsdt = 0,
@@ -35,29 +36,18 @@ export default function CompoundingDayTab({
     setLoading(true);
     try {
       // 1. Save Config
-      await fetch("/api/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          symbol: selectedPair,
-          tradeUSDT: tradeUSDT,
-          dailyTarget: targetPct,
-          stopLoss: stopLossPct,
-          strategy: "AUTO_COMPOUND_10PCT"
-        })
-      });
-
-      // 2. Start Bot
-      await fetch("/api/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ symbol: selectedPair })
+      await launchBot({
+        symbol: selectedPair,
+        tradeUSDT: tradeUSDT,
+        dailyTarget: targetPct,
+        stopLoss: stopLossPct,
+        strategy: "AUTO_COMPOUND_10PCT"
       });
 
       onSaved();
-    } catch (e) {
+    } catch (e: any) {
       console.error("Failed to launch compounding bot:", e);
-      alert("Error starting bot. Please try again.");
+      alert(e?.message || "Error starting bot. Please try again.");
     } finally {
       setLoading(false);
     }

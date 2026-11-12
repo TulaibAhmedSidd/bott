@@ -7,6 +7,7 @@ import FastScalperTab from '@/app/components/FastScalperTab'
 import SignalsTab from '@/app/components/SignalsTab'
 import WalletAssetsTab from '@/app/components/WalletAssetsTab'
 import CompoundingDayTab from '@/app/components/CompoundingDayTab'
+import AiDeskTab from '@/app/components/AiDeskTab'
 
 type BotState = {
   symbol: string
@@ -25,6 +26,17 @@ type BotState = {
   tradeUSDT?: number
   targetPct?: number
   stopLossPct?: number
+  pausedReason?: string | null
+  pausedDay?: string | null
+  lastError?: string | null
+  lastErrorAt?: string | null
+  command?: string | null
+  safetyStopPrice?: number
+  entryCost?: number
+  dailyTargetUSDT?: number
+  dailyMaxLossUSDT?: number
+  useKronosFilter?: boolean
+  useTimeMachine?: boolean
 }
 
 type Trade = {
@@ -56,9 +68,12 @@ export default function Dashboard() {
     totalBalance: number
     freeUsdt?: number
     usedUsdt?: number
+    configMode?: string
+    liveTradingAllowed?: boolean
+    engine?: { online: boolean; ageSeconds?: number | null; host?: string | null }
   } | null>(null)
   const [trades, setTrades] = useState<Trade[]>([])
-  const [activeTab, setActiveTab] = useState<'SIGNALS' | 'COMPOUND' | 'SAFE' | 'FAST' | 'WALLET' | 'CUSTOM' | 'BOTS' | 'TRADES'>('COMPOUND')
+  const [activeTab, setActiveTab] = useState<'AI' | 'SIGNALS' | 'COMPOUND' | 'SAFE' | 'FAST' | 'WALLET' | 'CUSTOM' | 'BOTS' | 'TRADES'>('AI')
   const [currentMode, setCurrentMode] = useState<'TESTNET' | 'LIVE'>('TESTNET')
   const [switchingMode, setSwitchingMode] = useState(false)
 
@@ -66,15 +81,18 @@ export default function Dashboard() {
   const currentModeRef = useRef(currentMode)
   currentModeRef.current = currentMode
 
-  // Load saved preference on initial mount
+  // The SERVER's trading mode is the truth (it decides which account new bots use).
   useEffect(() => {
-    try {
-      const savedMode = localStorage.getItem('algo_trading_mode') as 'TESTNET' | 'LIVE' | null
-      if (savedMode === 'LIVE' || savedMode === 'TESTNET') {
-        setCurrentMode(savedMode)
-        currentModeRef.current = savedMode
-      }
-    } catch {}
+    fetch('/api/config', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((cfg) => {
+        if (cfg?.tradingMode === 'LIVE' || cfg?.tradingMode === 'TESTNET') {
+          setCurrentMode(cfg.tradingMode)
+          currentModeRef.current = cfg.tradingMode
+          refresh(cfg.tradingMode)
+        }
+      })
+      .catch(() => {})
   }, [])
 
   const refresh = async (explicitMode?: string) => {
@@ -127,7 +145,8 @@ export default function Dashboard() {
   const handleModeSwitch = async () => {
     if (switchingMode) return
     const newMode = mode === 'TESTNET' ? 'LIVE' : 'TESTNET'
-    if (!confirm(`Switch trading mode to ${newMode}?`)) return
+    if (newMode === 'LIVE' && !confirm('⚠️ LIVE = REAL MONEY on your Binance account.\n\nNew bots will buy with real USDT. Bots that are already holding keep their own account.\n\nSwitch to LIVE?')) return
+    if (newMode === 'TESTNET' && !confirm('Switch to TESTNET (paper money)?')) return
 
     setSwitchingMode(true)
     setCurrentMode(newMode)
@@ -139,11 +158,15 @@ export default function Dashboard() {
     setData((prev) => (prev ? { ...prev, mode: newMode } : { bots: [], mode: newMode, totalBalance: 0 }))
 
     try {
-      await fetch('/api/config', {
+      const res = await fetch('/api/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tradingMode: newMode })
       })
+      const cfg = await res.json().catch(() => ({}))
+      if (newMode === 'LIVE' && cfg && cfg.liveTradingAllowed === false) {
+        alert('Note: LIVE trading is switched OFF on the server (ALLOW_LIVE_TRADING is not true). You can view the LIVE wallet, but bots will not start in LIVE.')
+      }
       await refresh(newMode)
     } catch (e) {
       console.error('Failed to switch mode:', e)
@@ -197,6 +220,12 @@ export default function Dashboard() {
             >
               {switchingMode ? '⌛ SWITCHING...' : mode === 'TESTNET' ? '🟡 TESTNET' : '🟢 LIVE REAL'}
             </button>
+            <button
+              onClick={async () => { await fetch('/api/login', { method: 'DELETE' }); window.location.href = '/login' }}
+              className="px-3 py-2 rounded-xl text-xs font-bold border border-zinc-700 text-zinc-400 hover:text-white shrink-0"
+            >
+              Log out
+            </button>
           </div>
         </div>
       </header>
@@ -236,10 +265,31 @@ export default function Dashboard() {
 
       {/* MAIN CONTENT CONTAINER */}
       <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+        {data && data.engine && !data.engine.online && (
+          <div className="bg-rose-950/50 border border-rose-800 rounded-xl p-3 text-sm text-rose-200">
+            <b>⚠️ Trading engine is OFFLINE.</b> Bots will not buy or sell until it runs. On Render set <code>ENGINE_IN_WEB=true</code>, or run <code>npm run worker</code>.
+            {typeof data.engine.ageSeconds === 'number' && <> Last heartbeat {data.engine.ageSeconds}s ago.</>}
+          </div>
+        )}
+        {mode === 'LIVE' && data && data.liveTradingAllowed === false && (
+          <div className="bg-amber-950/40 border border-amber-800 rounded-xl p-3 text-xs text-amber-200">
+            LIVE view only: real-money trading is switched off on the server (<code>ALLOW_LIVE_TRADING</code> is not <code>true</code>).
+          </div>
+        )}
         
         {/* TABS CONTROLLER */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
           <div className="grid grid-cols-3 sm:flex bg-zinc-900/90 p-1.5 rounded-xl border border-zinc-800 gap-1 w-full sm:w-auto overflow-x-auto">
+            <button
+              onClick={() => setActiveTab('AI')}
+              className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 shrink-0 ${
+                activeTab === 'AI'
+                  ? 'bg-gradient-to-r from-indigo-500 to-sky-500 text-white shadow-md font-black'
+                  : 'text-indigo-300 hover:text-white hover:bg-zinc-800/50'
+              }`}
+            >
+              <span>🔮</span> <span className="truncate">AI Desk</span>
+            </button>
             <button
               onClick={() => setActiveTab('COMPOUND')}
               className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 shrink-0 ${
@@ -326,8 +376,15 @@ export default function Dashboard() {
           <div className="flex items-center justify-end gap-2">
             <button
               onClick={async () => {
-                if (confirm('🚨 STOP ALL BOTS? This will immediately stop background trading tasks.')) {
-                  await fetch('/api/clear-bots', { method: 'POST' })
+                if (confirm('🚨 STOP ALL BOTS? No new buys will happen.')) {
+                  const closePositions = confirm('Also market-SELL every open position now?\n\nOK = sell now\nCancel = keep them; each closes at its target or stop.')
+                  const res = await fetch('/api/clear-bots', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ closePositions })
+                  })
+                  const out = await res.json().catch(() => ({}))
+                  if (out.message) alert(out.message)
                   refresh()
                 }
               }}
@@ -350,6 +407,10 @@ export default function Dashboard() {
         </div>
 
         {/* TAB PANELS */}
+
+        {activeTab === 'AI' && (
+          <AiDeskTab availableUsdt={freeUsdt} onSaved={() => { refresh(); setActiveTab('BOTS'); }} />
+        )}
 
         {/* TAB 0: 10% AUTO-COMPOUNDING DAY RUNNER */}
         {activeTab === 'COMPOUND' && (
@@ -437,6 +498,9 @@ export default function Dashboard() {
                             <span className="text-[10px] font-mono font-bold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full">
                               ${tradeUSDT.toFixed(2)} USDT / Trade
                             </span>
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${bot.mode === 'LIVE' ? 'text-emerald-300 border-emerald-600 bg-emerald-950/50' : 'text-amber-300 border-amber-700 bg-amber-950/40'}`}>
+                              {bot.mode === 'LIVE' ? 'LIVE' : 'TESTNET'}
+                            </span>
                           </div>
                           <div
                             className={`text-xs font-bold uppercase tracking-wider mt-1 flex items-center gap-1.5 ${
@@ -457,11 +521,14 @@ export default function Dashboard() {
                         {bot.isRunning && (
                           <button
                             onClick={async () => {
-                              if (confirm(`Stop automated loop for ${bot.symbol}?`)) {
+                              if (confirm(`Stop ${bot.symbol}? No new buys will happen.`)) {
+                                const closePosition = isHolding
+                                  ? confirm('This bot is holding coins.\n\nOK = sell them now\nCancel = keep them; the bot still closes them at target or stop.')
+                                  : false
                                 await fetch('/api/stop', {
                                   method: 'POST',
                                   headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({ symbol: bot.symbol })
+                                  body: JSON.stringify({ symbol: bot.symbol, closePosition })
                                 })
                                 refresh()
                               }
@@ -471,6 +538,27 @@ export default function Dashboard() {
                             STOP
                           </button>
                         )}
+                      </div>
+
+                      {/* ENGINE NOTES */}
+                      {bot.pausedReason && (
+                        <div className="text-[11px] bg-sky-950/40 border border-sky-800/50 text-sky-200 rounded-lg p-2 my-2">
+                          {bot.pausedReason === 'DAILY_TARGET' ? '🎯 Daily profit target reached — no new buys until tomorrow (UTC).'
+                            : bot.pausedReason === 'DAILY_LOSS' ? '🛑 Daily loss limit hit — no new buys until tomorrow (UTC).'
+                            : bot.pausedReason === 'MAX_TRADES' ? '⏸ Max trades for today reached.'
+                            : '⏸ ' + bot.pausedReason}
+                        </div>
+                      )}
+                      {bot.lastError && bot.lastErrorAt && Date.now() - new Date(bot.lastErrorAt).getTime() < 30 * 60_000 && (
+                        <div className="text-[11px] bg-rose-950/40 border border-rose-800/50 text-rose-200 rounded-lg p-2 my-2 break-words">
+                          ⚠️ {bot.lastError}
+                        </div>
+                      )}
+                      <div className="text-[11px] text-zinc-400 font-mono my-1">
+                        Today: <span className={(bot.dailyPnL || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{(bot.dailyPnL || 0).toFixed(3)} USDT</span>
+                        {bot.dailyTargetUSDT ? <> / target {bot.dailyTargetUSDT}</> : null}
+                        {bot.dailyMaxLossUSDT ? <> · max loss {bot.dailyMaxLossUSDT}</> : null}
+                        {bot.useKronosFilter ? ' · 🔮' : ''}{bot.useTimeMachine ? ' · ⏳' : ''}
                       </div>
 
                       {/* EXPLANATION BANNER */}
@@ -537,6 +625,9 @@ export default function Dashboard() {
                               </div>
                             </div>
 
+                            {bot.safetyStopPrice ? (
+                              <div className="text-[10px] text-sky-300">🛡 Safety stop on Binance at {bot.safetyStopPrice}</div>
+                            ) : null}
                             <div className="bg-zinc-900 p-2 rounded border border-zinc-800 flex justify-between items-center text-xs">
                               <span className="text-zinc-400">Unrealized PnL:</span>
                               <span
@@ -544,7 +635,7 @@ export default function Dashboard() {
                                   lastPrice >= entryPrice ? 'text-emerald-400' : 'text-rose-400'
                                 }`}
                               >
-                                {((lastPrice - entryPrice) * bot.quantity).toFixed(4)} USDT (
+                                {(bot.entryCost ? lastPrice * bot.quantity * 0.999 - bot.entryCost : (lastPrice - entryPrice) * bot.quantity).toFixed(4)} USDT net (
                                 {(((lastPrice - entryPrice) / entryPrice) * 100).toFixed(2)}%)
                               </span>
                             </div>
@@ -570,12 +661,15 @@ export default function Dashboard() {
                       <button
                         disabled={!isHolding}
                         onClick={async () => {
-                          if (confirm(`Execute immediate market sell for ${bot.symbol}?`)) {
-                            await fetch('/api/sell', {
+                          if (confirm(`Market-sell ${bot.symbol} now on your ${bot.mode || ''} account?`)) {
+                            const res = await fetch('/api/sell', {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
                               body: JSON.stringify({ symbol: bot.symbol })
                             })
+                            const out = await res.json().catch(() => ({}))
+                            if (!res.ok) alert(out.error || 'Sell failed')
+                            else if (out.warning) alert(out.warning)
                             refresh()
                           }
                         }}
@@ -585,7 +679,7 @@ export default function Dashboard() {
                             : 'bg-zinc-900 text-zinc-600 border-zinc-800 cursor-not-allowed opacity-50'
                         }`}
                       >
-                        {isHolding ? '🚨 IMMEDIATE MARKET SELL' : 'NO ACTIVE POSITION TO SELL'}
+                        {bot.command === 'SELL_NOW' ? '⏳ SELL QUEUED…' : isHolding ? '🚨 IMMEDIATE MARKET SELL' : 'NO ACTIVE POSITION TO SELL'}
                       </button>
                     </div>
                   )

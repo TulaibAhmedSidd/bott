@@ -34,3 +34,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# secrets — NEVER commit real keys
+.env
+.env.*
+!.env.example
+
+# kronos service
+kronos-service/.venv/
+kronos-service/__pycache__/
+kronos-service/results/

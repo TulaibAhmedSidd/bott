@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { launchBot } from "@/app/lib/launchBot";
 
 export default function SafeStrategyTab({
   onSaved,
@@ -17,13 +18,13 @@ export default function SafeStrategyTab({
   const presets = {
     BOLLINGER_RSI_EMA: {
       name: "Filtered Mean Reversion",
-      badge: "High Win-Rate (82% - 88%)",
+      badge: "Mean Reversion (not backtested)",
       regime: "Ranging Market (ADX < 25)",
       desc: "Buys oversold dips when the broader 50-EMA trend is healthy. Features ADX regime gating, RSI curve-up confirmation, and Breakeven Stop protection (+0.5% profit locks in +0.1% fees covered).",
       targetPct: 1.0,
       stopLossPct: 0.8,
       riskLevel: "Low Risk",
-      winRateExpectancy: "82% - 88%",
+      winRateExpectancy: "Unknown — backtest first",
       timeframe: "1m / 5m Trend",
       features: [
         "ADX < 25 Ranging Gate",
@@ -40,7 +41,7 @@ export default function SafeStrategyTab({
       targetPct: 0.8,
       stopLossPct: 0.6,
       riskLevel: "Low Risk",
-      winRateExpectancy: "78% - 84%",
+      winRateExpectancy: "Unknown — backtest first",
       timeframe: "1m Scalp",
       features: [
         "VWAP Institutional Value",
@@ -57,7 +58,7 @@ export default function SafeStrategyTab({
       targetPct: 1.5,
       stopLossPct: 0.9,
       riskLevel: "Medium-Low Risk",
-      winRateExpectancy: "72% - 78%",
+      winRateExpectancy: "Unknown — backtest first",
       timeframe: "1m / 5m Momentum",
       features: [
         "ADX >= 25 Trend Gate",
@@ -73,28 +74,18 @@ export default function SafeStrategyTab({
   const launchSafeBot = async () => {
     setLoading(true);
     try {
-      await fetch("/api/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          symbol: selectedPair,
-          tradeUSDT: tradeUSDT,
-          dailyTarget: activePreset.targetPct,
-          stopLoss: activePreset.stopLossPct,
-          strategy: selectedPreset
-        })
-      });
-
-      await fetch("/api/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ symbol: selectedPair })
+      await launchBot({
+        symbol: selectedPair,
+        tradeUSDT: tradeUSDT,
+        dailyTarget: activePreset.targetPct,
+        stopLoss: activePreset.stopLossPct,
+        strategy: selectedPreset
       });
 
       onSaved();
-    } catch (e) {
+    } catch (e: any) {
       console.error("Failed to launch safe bot:", e);
-      alert("Error starting bot. Please try again.");
+      alert(e?.message || "Error starting bot. Please try again.");
     } finally {
       setLoading(false);
     }

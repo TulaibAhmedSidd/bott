@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { launchBot } from "@/app/lib/launchBot";
 
 export default function FastScalperTab({
   onSaved,
@@ -20,28 +21,28 @@ export default function FastScalperTab({
     SECONDS_MICRO_SCALPER: {
       name: "Lightning Micro-Scalper",
       badge: "⚡ 5s - 30s Trade Cycle",
-      desc: "Executes ultra-fast round-trip scalps on micro-price impulses. Targets fast +0.35% micro-gains with a tight -0.25% stop and fee-protection buffer.",
-      targetPct: 0.35,
-      stopLossPct: 0.25,
+      desc: "Fast scalps on micro-price impulses. Target +0.6% (≈+0.4% after the 0.2% round-trip fee) with a -0.4% stop.",
+      targetPct: 0.6,
+      stopLossPct: 0.4,
       speed: "Fastest (2s Loop)",
       features: [
-        "Fee-Buffered Net Profit Target (+0.35%)",
-        "Micro Trailing Stop (+0.25% activation)",
-        "3-Loss Circuit Breaker (60s Cooldown)",
-        "Spread Filter (< 0.05% Spread Gate)"
+        "Target +0.6% (fees are 0.2% per round trip)",
+        "Fee-aware breakeven + trailing stop",
+        "3-Loss Circuit Breaker (15 min cooldown)",
+        "Spread Filter (< 0.08% Spread Gate)"
       ]
     },
     MICRO_DIP_HUNTER: {
       name: "Micro-Dip Hunter",
       badge: "🌊 Fast Dip Reversal",
       desc: "Captures instant 15-second oversold bounces off lower micro-bands. Enters on rapid tick dips and exits immediately upon snapback.",
-      targetPct: 0.45,
-      stopLossPct: 0.30,
+      targetPct: 0.8,
+      stopLossPct: 0.5,
       speed: "Fast (2s Loop)",
       features: [
         "Rapid Tick Oversold Bounce Trigger",
-        "Instant +0.45% Snapback Exit",
-        "Tight -0.30% Safety Cutoff",
+        "+0.8% Snapback Exit (fee-aware)",
+        "-0.5% Safety Cutoff",
         "Zero Falling-Knife Delay"
       ]
     },
@@ -49,8 +50,8 @@ export default function FastScalperTab({
       name: "Momentum Blitz Scalper",
       badge: "🚀 Rapid Volume Surge",
       desc: "Rides explosive 1-minute volume surges. Enters on rapid consecutive price upticks and trails winners with dynamic micro-stops.",
-      targetPct: 0.60,
-      stopLossPct: 0.35,
+      targetPct: 1.0,
+      stopLossPct: 0.6,
       speed: "Adaptive (2s Loop)",
       features: [
         "3-Consecutive Uptick Momentum",
@@ -66,30 +67,19 @@ export default function FastScalperTab({
   const launchFastBot = async () => {
     setLoading(true);
     try {
-      await fetch("/api/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          symbol: selectedPair,
-          tradeUSDT: tradeUSDT,
-          dailyTarget: activePreset.targetPct,
-          stopLoss: activePreset.stopLossPct,
-          strategy: selectedPreset,
-          circuitBreakerLosses,
-          maxDailyLossUSDT
-        })
-      });
-
-      await fetch("/api/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ symbol: selectedPair })
+      await launchBot({
+        symbol: selectedPair,
+        tradeUSDT: tradeUSDT,
+        dailyTarget: activePreset.targetPct,
+        stopLoss: activePreset.stopLossPct,
+        strategy: selectedPreset,
+        dailyMaxLossUSDT: maxDailyLossUSDT
       });
 
       onSaved();
-    } catch (e) {
+    } catch (e: any) {
       console.error("Failed to launch seconds bot:", e);
-      alert("Error launching fast scalper. Please try again.");
+      alert(e?.message || "Error launching fast scalper. Please try again.");
     } finally {
       setLoading(false);
     }

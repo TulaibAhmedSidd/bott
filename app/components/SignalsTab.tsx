@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { launchBot } from "@/app/lib/launchBot";
 
 type SignalData = {
   symbol: string;
@@ -52,28 +53,18 @@ export default function SignalsTab({ onExecute }: { onExecute: () => void }) {
     setExecutingSymbol(sig.symbol);
     try {
       // 1. Configure Bot with Signal's Pre-Calculated Targets
-      await fetch("/api/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          symbol: sig.symbol,
-          tradeUSDT: 10,
-          dailyTarget: 0.8,
-          stopLoss: 0.6,
-          strategy: "BOLLINGER_RSI_EMA"
-        })
-      });
-
-      // 2. Start Bot Execution
-      await fetch("/api/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ symbol: sig.symbol })
+      await launchBot({
+        symbol: sig.symbol,
+        tradeUSDT: 10,
+        dailyTarget: 0.8,
+        stopLoss: 0.6,
+        strategy: "BOLLINGER_RSI_EMA"
       });
 
       onExecute();
-    } catch (e) {
+    } catch (e: any) {
       console.error("Failed to execute signal bot:", e);
+      alert(e?.message || "Error starting bot.");
     } finally {
       setExecutingSymbol(null);
     }

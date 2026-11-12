@@ -1,16 +1,14 @@
-
 import mongoose from "mongoose";
-
-const MONGODB_URI = process.env.NEXT_PUBLIC_MONGO_URI;
 
 let cached = global.mongoose;
 
-if (!MONGODB_URI) {
-  console.error('Please define the MONGODB_URI environment variable in .env.local');
-}
-
 if (!cached) {
   cached = global.mongoose = { conn: null, promise: null };
+}
+
+function getMongoUri() {
+  // Plain MONGO_URI preferred; NEXT_PUBLIC_ name kept for old deployments.
+  return process.env.MONGO_URI || process.env.MONGODB_URI || process.env.NEXT_PUBLIC_MONGO_URI;
 }
 
 async function connectDB() {
@@ -18,15 +16,17 @@ async function connectDB() {
     return cached.conn;
   }
 
-  if (!cached.promise) {
-    mongoose.set("strictPopulate", false); // Add this line here
+  const uri = getMongoUri();
+  if (!uri) {
+    throw new Error('MONGO_URI is not set. Put it in .env.local');
+  }
 
-    cached.promise = mongoose
-      .connect(MONGODB_URI, {
-        // useNewUrlParser: true,
-        // useUnifiedTopology: true,
-      })
-      .then((mongoose) => mongoose);
+  if (!cached.promise) {
+    mongoose.set("strictPopulate", false);
+    cached.promise = mongoose.connect(uri).then((m) => m).catch((err) => {
+      cached.promise = null;
+      throw err;
+    });
   }
 
   cached.conn = await cached.promise;

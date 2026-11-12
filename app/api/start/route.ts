@@ -1,60 +1,82 @@
 export const runtime = "nodejs";
 
 import { NextResponse } from "next/server";
-import { startBot } from "@/app/bot/engine";
 import BotState from "@/app/models/BotState";
-import connectDB from "@/app/mongodb";
 import BotConfig from "@/app/models/BotConfig";
+import Trade from "@/app/models/Trade";
+import connectDB from "@/app/mongodb";
+import { cleanSymbol, errorResponse } from "@/app/lib/validate";
+import { getEngineStatus } from "@/app/lib/engineStatus";
+import { liveTradingAllowed } from "@/app/bot/risk";
 
+/**
+ * Marks a bot as running. The engine (worker or ENGINE_IN_WEB) picks it up within ~5 seconds.
+ * This route never places orders itself.
+ */
 export async function POST(req: Request) {
-  await connectDB();
-  const body = await req.json().catch(() => ({}));
+  try {
+    await connectDB();
+    const body = await req.json().catch(() => ({}));
 
-  let config = await BotConfig.findOne();
-  if (!config) {
-    config = await BotConfig.create({
-      symbol: body.symbol || "BNB/USDT",
-      tradeUSDT: 10,
-      dailyTarget: 1,
-      stopLoss: 0.5,
-      tradingMode: "TESTNET",
-      strategy: "BOLLINGER_RSI_EMA"
-    });
-  }
+    const config = (await BotConfig.findOne()) || (await BotConfig.create({}));
+    const symbol = cleanSymbol(body.symbol || config.symbol);
+    const mode = config.tradingMode || "TESTNET";
 
-  const symbol = body.symbol || config.symbol || "BNB/USDT";
-  const mode = config.tradingMode || "TESTNET";
+    if (mode === "LIVE" && !liveTradingAllowed()) {
+      return NextResponse.json(
+        { error: "LIVE trading is switched off on the server. Set ALLOW_LIVE_TRADING=true in the server env to allow real-money trading." },
+        { status: 403 }
+      );
+    }
 
-  let state = await BotState.findOne({ symbol });
+    let state = await BotState.findOne({ symbol });
+    if (state && state.status !== "IDLE" && (state.status as string) !== "STOPPED" && state.mode !== mode) {
+      return NextResponse.json(
+        { error: `${symbol} has an open ${state.mode} position. Close it before starting this coin in ${mode}.` },
+        { status: 409 }
+      );
+    }
 
-  if (!state) {
-    state = await BotState.create({
-      symbol,
-      status: "IDLE",
-      isRunning: true,
+    const settings = {
       tradeUSDT: config.tradeUSDT || 10,
       targetPct: config.dailyTarget || 1,
       stopLossPct: config.stopLoss || 0.5,
       strategy: config.strategy || "BOLLINGER_RSI_EMA",
-      realizedPnL: 0,
-      dailyPnL: 0
-    });
-  } else {
-    state.isRunning = true;
-    state.tradeUSDT = config.tradeUSDT || state.tradeUSDT || 10;
-    state.targetPct = config.dailyTarget || state.targetPct || 1;
-    state.stopLossPct = config.stopLoss || state.stopLossPct || 0.5;
-    state.strategy = config.strategy || state.strategy || "BOLLINGER_RSI_EMA";
+      maxTrades: config.maxTrades,
+      timeframe: config.timeframe,
+      dailyTargetUSDT: config.dailyTargetUSDT ?? 10,
+      dailyMaxLossUSDT: config.dailyMaxLossUSDT ?? 5,
+      maxLossPerTradeUSDT: config.maxLossPerTradeUSDT,
+      minRewardRisk: config.minRewardRisk,
+      useKronosFilter: !!config.useKronosFilter,
+      useTimeMachine: !!config.useTimeMachine,
+      kronosMinProb: config.kronosMinProb,
+      maxHoldMinutes: config.maxHoldMinutes,
+    };
 
-    if (state.status === "STOPPED") {
-      state.status = "IDLE";
+    if (!state) {
+      state = await BotState.create({ symbol, mode, status: "IDLE", isRunning: true, ...settings });
+    } else {
+      state.set(settings);
+      state.isRunning = true;
+      if (state.status === "IDLE" || (state.status as string) === "STOPPED") {
+        state.status = "IDLE";
+        state.mode = mode;
+      }
+      await state.save();
     }
 
-    await state.save();
+    await Trade.create({ symbol, mode: state.mode, side: "START", reason: "USER_ACTION", price: 0, quantity: 0, strategy: state.strategy });
+
+    const engine = await getEngineStatus();
+    return NextResponse.json({
+      started: true,
+      symbol,
+      mode: state.mode,
+      engineOnline: engine.online,
+      warning: engine.online ? undefined : "Trading engine is OFFLINE — the bot will not trade until the worker / ENGINE_IN_WEB server is running.",
+    });
+  } catch (e) {
+    return errorResponse(e);
   }
-
-  // Launch Engine loop for the symbol with the active trading mode (TESTNET or LIVE)
-  startBot(symbol, mode as "TESTNET" | "LIVE");
-
-  return NextResponse.json({ started: true, symbol, mode });
 }

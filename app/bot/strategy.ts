@@ -218,53 +218,71 @@ export function shouldBuy(candles: any[], strategy: string = 'BOLLINGER_RSI_EMA'
   return lastRSI !== undefined && prevRSI !== undefined && lastRSI < 30 && lastRSI > prevRSI
 }
 
+/**
+ * Exit rules. All profit thresholds are FEE-AWARE: `feePct` is the fee per side, so a round trip
+ * costs 2 x feePct. A "breakeven" or "trailing" exit only fires where it still makes money after fees.
+ */
 export function shouldSell(
   entry: number,
   price: number,
   target: number,
   stop: number,
   peakPrice?: number,
-  strategy?: string
+  strategy?: string,
+  feePct: number = 0.1
 ): string | null {
+  if (!entry || !price) return null
   const pct = ((price - entry) / entry) * 100
+  const roundTrip = 2 * feePct
 
   // 1. Take Profit Hit
   if (pct >= target) return 'TARGET'
 
-  // 2. Compounding 10% Strategy Trailing Protection
+  // 2. Hard Stop Loss
+  if (pct <= -stop) return 'STOP_LOSS'
+
+  const maxPct = peakPrice && peakPrice > entry ? ((peakPrice - entry) / entry) * 100 : 0
+
+  // 3. Wide-target strategies (compounder): after +6% lock in +3%
   if (strategy === 'AUTO_COMPOUND_10PCT' || target >= 5.0) {
-    if (peakPrice && peakPrice > entry) {
-      const maxPct = ((peakPrice - entry) / entry) * 100
-      // If reached +6%, move stop to +3% (lock in gain)
-      if (maxPct >= 6.0 && pct <= 3.0) {
-        return 'TRAILING_PROFIT_LOCK'
-      }
-    }
-    // Hard Stop Loss
-    if (pct <= -stop) return 'STOP_LOSS'
+    if (maxPct >= 6.0 && pct <= 3.0) return 'TRAILING_PROFIT_LOCK'
     return null
   }
 
-  // 3. Trailing & Breakeven Stop Logic for micro-scalpers
-  if (peakPrice && peakPrice > entry) {
-    const maxPct = ((peakPrice - entry) / entry) * 100
+  // Kronos trades are managed by target / stop / time exit only
+  if (strategy === 'KRONOS_AI') return null
 
-    if (maxPct >= 0.35 && pct <= 0.1) {
-      return 'BREAKEVEN_STOP'
-    }
+  // 4. Breakeven stop: once the trade was clearly in profit, never let it turn into a loss after fees.
+  if (maxPct >= roundTrip + 0.25 && pct <= roundTrip + 0.05) {
+    return 'BREAKEVEN_STOP'
+  }
 
-    if (maxPct >= 0.25) {
-      const dropFromPeakPct = ((peakPrice - price) / peakPrice) * 100
-      if (dropFromPeakPct >= 0.15) {
-        return 'TRAILING_STOP'
-      }
+  // 5. Trailing stop: only after profit covers fees + a margin, exit on a 0.15% pullback from the peak.
+  if (maxPct >= roundTrip + 0.3 && peakPrice) {
+    const dropFromPeakPct = ((peakPrice - price) / peakPrice) * 100
+    if (dropFromPeakPct >= 0.15 && pct > roundTrip) {
+      return 'TRAILING_STOP'
     }
   }
 
-  // 4. Hard Stop Loss Hit
-  if (pct <= -stop) return 'STOP_LOSS'
-
   return null
+}
+
+/** Smallest take-profit % that can make money after a round trip of fees. */
+export function minTargetPct(feePct: number = 0.1) {
+  return Math.round((2 * feePct + 0.1) * 100) / 100
+}
+
+/** Candle timeframe each strategy is designed for. */
+export function defaultTimeframe(strategy: string) {
+  if (strategy === 'KRONOS_AI') return '15m'
+  return '1m'
+}
+
+/** Loop speed per strategy. */
+export function loopDelayMs(strategy: string) {
+  const fast = strategy.startsWith('SECONDS_') || strategy.startsWith('MICRO_') || strategy === 'MOMENTUM_BLITZ'
+  return fast ? 2000 : 5000
 }
 
 export function getStrategyValue(candles: any[], strategy: string = 'BOLLINGER_RSI_EMA'): string {
