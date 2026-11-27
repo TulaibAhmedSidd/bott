@@ -70,14 +70,15 @@ The dashboard shows a red **"Trading engine is OFFLINE"** banner whenever the en
 
 | command | what |
 | --- | --- |
-| `npm test` | 24 tests: exits, risk, Time Machine, and the full engine against a fake Binance + in-memory MongoDB |
+| `npm test` | 27 tests: exits, risk, Time Machine, the full engine against a fake Binance + in-memory MongoDB, and AI-doc consistency |
 | `npm run typecheck` | TypeScript |
 | `npm run status` | read-only status of the engine and every bot |
 | `npm run timemachine -- BTC/USDT --target 1.2 --stop 0.8 --hold 120` | replay odds from the last 30 days (public data) |
 | `npm run risk -- --usdt 20 --target 1.2 --stop 0.8` | PASS / BLOCK for a trade idea |
 | `cd kronos-service && uv run python backtest.py ...` | walk-forward Kronos backtest with fees vs a no-model baseline |
 
-AI tools: read `AGENTS.md`. The project skill `.claude/skills/crypto-trader` runs the full check pipeline.
+AI tools: start with `AGENTS.md` → `AI_RULES.md` → `docs/`. The project skill `crypto-trader`
+(`.agents/skills/` for Antigravity, `.claude/skills/` for Claude Code) runs the full check pipeline.
 
 ## Credits
 
